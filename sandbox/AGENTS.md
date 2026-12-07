@@ -38,11 +38,12 @@ sans-serif list in case that file is ever removed. Droid Sans Fallback
 (TTF, CJK-only) is registered as a fallback; reportlab needs a TTF to embed,
 which is why PDFs use DejaVu + Droid wrapping instead of Noto.
 Skills under `skills/*/SKILL.md` are listed by `GET /healthz`.
-Guides under `guides/` are deliberately not listed there: a failed run ends
-its stderr with a hint pointing at `guides/lessons.md`, the protocol by which
-run code keeps a per-conversation `lessons.md` (read the uploads copy, append
-a line, save under the same name to replace it), so the self-correction
-mechanism costs nothing until a run actually fails.
+Guides under `guides/` are deliberately not listed there. `guides/lessons.md`
+holds the per-conversation lessons protocol (a `lessons.md` with one line per
+failure); its enforcement lives in the app's `run_python` gate
+(`apps/web/lib/sandbox/lessonsGate.ts`), which blocks a third identical
+failure until the conversation saves a lessons. The sandbox itself stays
+silent: no run output carries protocol text.
 
 ## Changes
 
