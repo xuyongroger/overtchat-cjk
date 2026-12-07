@@ -125,6 +125,7 @@ export const agents: Translation["agents"] = {
   setup: {
     machine: "机器",
     workspace: "工作区",
+    addWorkspace: "添加工作区…",
     agent: "智能体",
     notDetected: "未检测到",
   },
@@ -167,6 +168,8 @@ export const agents: Translation["agents"] = {
     newSession: "新会话",
     actions: "会话操作",
     rename: "重命名会话",
+    pin: "置顶会话",
+    unpin: "取消置顶会话",
     newSessionIn: "在 {{workspace}} 中新建会话",
     copyWorkspacePath: "复制工作区路径",
     copyBranchName: "复制分支名",
@@ -455,6 +458,13 @@ export const agents: Translation["agents"] = {
       withStopped: "{{summary}}，{{formattedCount}} 项已停止",
     },
   },
+  find: {
+    label: "在会话中查找",
+    olderSearchFailed: "无法搜索较早的消息。",
+    olderNotSearched:
+      "仅搜索已加载的消息。更新这台机器上的主机连接器后，即可搜索整个会话。",
+    olderTruncated: "此会话的匹配项过多，无法全部列出，最早的匹配项已省略。",
+  },
   messages: {
     loadOlder: "加载更早的消息",
     scrollToBottom: "滚动到底部",
@@ -533,9 +543,11 @@ export const agents: Translation["agents"] = {
     commandFailed: "智能体命令执行失败。",
     requestFailed: "无法完成智能体请求，请重试。",
     readStateSaveFailed: "无法保存会话的已读状态。",
+    pinSaveFailed: "无法保存会话的置顶状态。",
     wrongSessionOpened: "主机连接器打开了其他会话。",
     invalidSessionSync: "主机连接器返回了无效的会话同步数据。",
     invalidHistoryPage: "无效的智能体历史记录页。",
+    invalidHistorySearch: "无效的智能体历史记录搜索结果。",
     connectionLostWhileSending: "发送时连接断开，命令结果未知。重试前请先检查会话；保持内容不变重试将复用同一命令标识。",
     noAccountUsage: "主机连接器未返回账号用量。",
   },

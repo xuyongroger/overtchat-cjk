@@ -19,10 +19,15 @@ export type AgentSessionMenuInput = {
   /** A command is in flight; another one would be dropped. */
   commandPending: boolean;
   usageSupported: boolean;
+  /** Account usage is loading; it reads the account, not the session. */
+  usagePending: boolean;
   /** Omitted while the session's folder is unknown. */
   workspaceKnown: boolean;
   providerSessionId: string | null;
   workspacePath: string | null;
+  /** Whether the session is pinned; undefined when it cannot be. */
+  pinned?: boolean;
+  onSetPinned: (pinned: boolean) => void;
   onRename: () => void;
   onCompact: () => void;
   onUsage: () => void;
@@ -36,6 +41,15 @@ export function agentSessionMenuSections(
   t: TFunction,
 ): AgentMenuSection[] {
   const session: AgentMenuSection = { items: [] };
+  const { pinned } = input;
+  // Pinning is the list's own state, so it does not wait on the session.
+  if (pinned !== undefined)
+    session.items.push({
+      key: "pin",
+      label: pinned ? t("agents.session.unpin") : t("agents.session.pin"),
+      icon: "pin-outline",
+      onSelect: () => input.onSetPinned(!pinned),
+    });
   if (input.renameSupported)
     session.items.push({
       key: "rename",
@@ -57,7 +71,8 @@ export function agentSessionMenuSections(
       key: "usage",
       label: t("agents.session.accountUsage"),
       icon: "speedometer-outline",
-      disabled: !input.ready || input.busy || input.commandPending,
+      // Read-only, like web: allowed mid-turn and while another command runs.
+      disabled: input.usagePending,
       onSelect: input.onUsage,
     });
   const workspace: AgentMenuSection = { items: [] };

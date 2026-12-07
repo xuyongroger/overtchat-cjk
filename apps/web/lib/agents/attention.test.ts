@@ -9,6 +9,7 @@ import {
   agentAttentionSections,
   agentSessionHasUnseenTurn,
   agentSessionState,
+  pinnedAgentSessions,
   formatAgentSessionAge,
   formatAgentWorkingTime,
   mostUrgentAgentSessionState,
@@ -214,6 +215,54 @@ describe("agent attention sections", () => {
     ).toEqual(["ready-new", "ready-old", "stopped", "working-new"]);
   });
 
+  it("lists pinned sessions on their own, in the order they were arranged", () => {
+    const pinnedConnections = [
+      connection("codex", [
+        {
+          id: "codex-app",
+          name: "app",
+          sessions: [
+            session("approval", { runtimeStatus: "running", attention: approval, pinOrder: 1 }),
+            session("idle", { lastTurn: completed, readTurnEndedAt: 40, pinOrder: null }),
+          ],
+        },
+      ]),
+      connection("claude", [
+        {
+          id: "claude-app",
+          name: "app",
+          sessions: [
+            session("ready", { lastTurn: completed, pinOrder: 0 }),
+            // A server that predates pinning says nothing.
+            session("stopped", { lastTurn: stopped }),
+          ],
+        },
+      ]),
+    ];
+    const groups = groupAgentWorkspaces(pinnedConnections);
+    expect(
+      pinnedAgentSessions(groups).map((entry) => [entry.item.session.id, entry.state]),
+    ).toEqual([
+      ["ready", "unread"],
+      ["approval", "approval"],
+    ]);
+    expect(
+      pinnedAgentSessions(groups, "codex").map((entry) => entry.item.session.id),
+    ).toEqual(["approval"]);
+
+    const listed = (sections: ReturnType<typeof agentAttentionSections>) =>
+      Object.values(sections).flat().map((entry) => entry.item.session.id).sort();
+    expect(listed(agentAttentionSections(groups))).toEqual([
+      "approval",
+      "idle",
+      "ready",
+      "stopped",
+    ]);
+    expect(
+      listed(agentAttentionSections(groups, null, { withoutPinned: true })),
+    ).toEqual(["idle", "stopped"]);
+  });
+
   it("counts sessions that need the owner and unseen results", () => {
     expect(agentAttentionCounts(connections)).toEqual({ needsYou: 2, unread: 2 });
     expect(agentAttentionCounts([])).toEqual({ needsYou: 0, unread: 0 });
@@ -348,6 +397,17 @@ describe("agent session search", () => {
     expect(search({ query: "home-server" })).toEqual(["flaky"]);
     expect(search({ query: "claude flaky" })).toEqual(["flaky"]);
     expect(search({ query: "claude docs" })).toEqual([]);
+  });
+
+  it("forgives misspelled words and scattered letters in titles and folders", () => {
+    expect(search({ query: "paginaton" })).toEqual(["pagination"]);
+    expect(search({ query: "flakey tset" })).toEqual(["flaky"]);
+    expect(search({ query: "flky" })).toEqual(["flaky"]);
+    // A reply and a machine are found as written.
+    expect(search({ query: "handshake home-server" })).toEqual(["flaky"]);
+    expect(search({ query: "handsake" })).toEqual([]);
+    expect(search({ query: "hdsk" })).toEqual([]);
+    expect(search({ query: "hmsrv" })).toEqual([]);
   });
 
   it("filters by machine, folder and agent", () => {

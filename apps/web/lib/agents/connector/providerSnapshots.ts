@@ -11,6 +11,7 @@ import {
   type DetectedAgentInstallation,
 } from "@overtchat/agent-bridge";
 import { hostConnectorBroker } from "./broker";
+import { hostConnectorMachineName } from "@/lib/db/hostConnectors";
 import {
   daemonTarget,
   parseProviderSessionMetadata,
@@ -229,7 +230,7 @@ export async function createAgentWorkspaceProviderSession(input: {
           host:
             resolved.target.transport === "local"
               ? {
-                  name: "This server",
+                  name: hostConnectorMachineName(resolved.target.connectorId),
                   transport: "local",
                   connectorId: resolved.target.connectorId,
                 }
@@ -340,7 +341,7 @@ async function syncWorkspaceProvider(input: {
     host:
       input.target.transport === "local"
         ? {
-            name: "This server",
+            name: hostConnectorMachineName(input.target.connectorId),
             transport: "local",
             connectorId: input.target.connectorId,
           }
@@ -380,7 +381,8 @@ export async function provisionAgentWorkspace(input: {
   name?: string;
   /** Marks the folder as a Git worktree created from this workspace path. */
   worktreeParentPath?: string;
-}): Promise<AgentWorkspaceSyncResult> {
+  // `path` is the folder as the machine resolved it, which is what is stored.
+}): Promise<AgentWorkspaceSyncResult & { path: string }> {
   const snapshot = await getAgentProviderSnapshot(input.target);
   const providersById = new Map(
     readyProviders(snapshot).map((installation) => [
@@ -413,11 +415,12 @@ export async function provisionAgentWorkspace(input: {
           },
     path: input.path,
   });
-  const result: AgentWorkspaceSyncResult = {
+  const result: AgentWorkspaceSyncResult & { path: string } = {
     providers: providers.length,
     created: 0,
     refreshed: 0,
     failures: [],
+    path: workspace.path,
   };
   for (const installation of providers) {
     try {

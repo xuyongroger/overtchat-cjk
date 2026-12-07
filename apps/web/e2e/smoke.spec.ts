@@ -28,10 +28,10 @@ test("signup, configure Gemini, stream a response", async ({ page }) => {
     );
     await page.locator("#p-api-key").fill(process.env.GEMINI_API_KEY!);
 
-    // #p-model renders as <select> when the probe succeeds, plain <input> on fallback.
+    // #p-model is a list button when the probe succeeds, a text field on fallback.
     const modelField = page.locator("#p-model");
     await modelField.waitFor({ state: "visible", timeout: 15000 });
-    if (await modelField.evaluate((el) => el.tagName.toLowerCase() === "input")) {
+    if (await modelField.evaluate((el) => el.tagName.toLowerCase() !== "button")) {
       await modelField.fill("gemini-2.5-flash-lite");
     } else {
       await modelField.click();
@@ -47,10 +47,10 @@ test("signup, configure Gemini, stream a response", async ({ page }) => {
     await page.goto("/");
     const composer = page.getByPlaceholder("Message…");
     await composer.waitFor({ state: "visible", timeout: 10000 });
-    await composer.fill("Reply with exactly 'Overtchat-E2E-Success' and nothing else.");
+    await composer.fill("Reply with exactly 'OvertChat-E2E-Success' and nothing else.");
     await page.getByLabel("Send message").click();
     await page.getByLabel("Send message").waitFor({ state: "visible", timeout: 45000 });
-    await expect(page.locator("body")).toContainText("Overtchat-E2E-Success", { timeout: 15000 });
+    await expect(page.locator("body")).toContainText("OvertChat-E2E-Success", { timeout: 15000 });
   });
 
   await test.step("delete chat from mobile sidebar", async () => {

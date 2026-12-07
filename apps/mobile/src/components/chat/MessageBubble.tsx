@@ -18,12 +18,15 @@ import * as Haptics from "expo-haptics";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useFormatLocale } from "@/components/I18nProvider";
 import { useMeasuredPopoverAnchor } from "@/components/ui/useMeasuredPopoverAnchor";
 import { buildSourceLookup } from "@/lib/chat/citations";
 import { textOf } from "@/lib/chat/text";
+import { formatMessageTime } from "@/lib/messageTime";
 import { useTheme } from "@/lib/theme";
 import type { useSpeech } from "@/lib/useSpeech";
+import { useStableEvent } from "@/lib/useStableEvent";
 import { AttachmentChip } from "./AttachmentChip";
 import { type ActivityPart, ChainOfThought } from "./ChainOfThought";
 import { DocumentCard } from "./DocumentCard";
@@ -43,6 +46,7 @@ export type MessageSpeech = Pick<ReturnType<typeof useSpeech>, "activeId" | "sta
 
 function MessageBubbleView({
   message,
+  sentAt = null,
   streaming,
   editing,
   speech,
@@ -51,6 +55,7 @@ function MessageBubbleView({
   onSaveEdit,
   onRegenerate,
   onContinue,
+  onFork,
   onImageReference,
   onOpenUIAction,
   openuiStates,
@@ -60,6 +65,8 @@ function MessageBubbleView({
   readOnly = false,
 }: {
   message: UIMessage;
+  /** When the message was saved, in epoch ms; null until the server reports it. */
+  sentAt?: number | null;
   streaming: boolean;
   editing: boolean;
   speech: MessageSpeech;
@@ -68,6 +75,8 @@ function MessageBubbleView({
   onSaveEdit: (id: string, text: string, files: FileUIPart[]) => void;
   onRegenerate: (id: string) => void;
   onContinue?: (id: string) => void;
+  /** Starts a chat from the conversation up to this reply. */
+  onFork?: (id: string) => void;
   onImageReference?: (file: FileUIPart) => void;
   onOpenUIAction?: (action: OpenUIAction) => void;
   openuiStates?: Map<string, OpenUIFormState>;
@@ -83,6 +92,10 @@ function MessageBubbleView({
   const locale = useFormatLocale();
   const preferences = useChatPreferences();
   const stats = preferences.messageStats ? readMessageStats(message) : null;
+  const sentTime =
+    preferences.messageStats && sentAt !== null
+      ? formatMessageTime(sentAt, locale)
+      : undefined;
   const [copied, setCopied] = useState(false);
   // Taken apart here: the React Compiler treats an object that carries a ref as
   // a ref itself, and reading one while rendering leaves the component unoptimized.
@@ -215,12 +228,18 @@ function MessageBubbleView({
     !streaming && hasAnyText
       ? readOnly
         ? ["copy"]
-        : ["copy", "regenerate", ...(onContinue ? ["continue" as const] : [])]
+        : [
+            "copy",
+            "regenerate",
+            ...(onContinue ? ["continue" as const] : []),
+            ...(onFork ? ["fork" as const] : []),
+          ]
       : [];
   function onAssistantMenuSelect(action: MessageAction) {
     if (action === "copy") copyText(text);
     else if (action === "regenerate") onRegenerate(message.id);
     else if (action === "continue") onContinue?.(message.id);
+    else if (action === "fork") onFork?.(message.id);
   }
 
   function openAssistantMenu() {
@@ -231,22 +250,19 @@ function MessageBubbleView({
 
   return (
     <View ref={anchorRef} collapsable={false} style={styles.assistantRow}>
-      <Pressable
-        onLongPress={openAssistantMenu}
-        delayLongPress={300}
-        style={styles.assistantInner}
-      >
+      <View style={styles.assistantInner}>
         {groupMessageParts(message.parts).map((seg, i, segs) => {
           const isLast = i === segs.length - 1;
           if (seg.kind === "text") {
             return (
-              <MarkdownBody
-                key={`t-${seg.index}`}
-                text={(seg.part as { text: string }).text}
-                sourceLookup={sourceLookup}
-                codeFiles={codeFiles ?? ownFiles}
-                streaming={streaming && isLast}
-              />
+              <ReplyText key={`t-${seg.index}`} onLongPress={openAssistantMenu}>
+                <MarkdownBody
+                  text={(seg.part as { text: string }).text}
+                  sourceLookup={sourceLookup}
+                  codeFiles={codeFiles ?? ownFiles}
+                  streaming={streaming && isLast}
+                />
+              </ReplyText>
             );
           }
           if (seg.kind === "image") {
@@ -314,7 +330,7 @@ function MessageBubbleView({
           );
         })}
         {!streaming ? <Sources message={message} /> : null}
-        {!streaming && stats && (
+        {!streaming && (stats || sentTime) && (
           <Text
             style={{
               color: colors.mutedForeground,
@@ -323,16 +339,17 @@ function MessageBubbleView({
             }}
           >
             {[
-              stats.totalTokens !== undefined
+              sentTime,
+              stats?.totalTokens !== undefined
                 ? t("chat.usage.tokensCount", { count: stats.totalTokens.toLocaleString(locale) })
                 : undefined,
-              stats.responseTokens !== undefined
+              stats?.responseTokens !== undefined
                 ? t("chat.mobile.stats.outputTokens", { count: stats.responseTokens.toLocaleString(locale) })
                 : undefined,
-              stats.tps !== undefined
+              stats?.tps !== undefined
                 ? t("chat.stats.tpsValue", { value: stats.tps.toFixed(1) })
                 : undefined,
-              stats.ttftMs !== undefined
+              stats?.ttftMs !== undefined
                 ? t("chat.mobile.stats.ttft", { seconds: (stats.ttftMs / 1000).toFixed(2) })
                 : undefined,
             ]
@@ -352,6 +369,7 @@ function MessageBubbleView({
             onContinue={
               readOnly || !onContinue ? undefined : () => onContinue(message.id)
             }
+            onFork={readOnly || !onFork ? undefined : () => onFork(message.id)}
             onSpeak={
               text ? () => void speech.play(message.id, text) : undefined
             }
@@ -360,7 +378,7 @@ function MessageBubbleView({
             }
           />
         ) : null}
-      </Pressable>
+      </View>
       <MessageMenu
         from={anchorRect}
         visible={menuVisible}
@@ -370,6 +388,31 @@ function MessageBubbleView({
         onClose={closeMenu}
       />
     </View>
+  );
+}
+
+/**
+ * A reply's text, which opens the message menu on a long press. The press is
+ * a gesture and not a `Pressable`: on Android a `Pressable` takes the touch,
+ * and its view then keeps every later move from the tables and code blocks
+ * inside it, so they could not be panned sideways.
+ */
+function ReplyText({
+  onLongPress,
+  children,
+}: {
+  onLongPress: () => void;
+  children: React.ReactNode;
+}) {
+  const open = useStableEvent(onLongPress);
+  const longPress = useMemo(
+    () => Gesture.LongPress().minDuration(300).runOnJS(true).onStart(open),
+    [open],
+  );
+  return (
+    <GestureDetector gesture={longPress}>
+      <View collapsable={false}>{children}</View>
+    </GestureDetector>
   );
 }
 

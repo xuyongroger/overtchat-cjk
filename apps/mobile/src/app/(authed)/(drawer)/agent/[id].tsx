@@ -1,3 +1,7 @@
+import {
+  agentSessionCanPin,
+  agentSessionIsPinned,
+} from "@overtchat/shared/agent-attention";
 import { resolveAgentSessionThinking } from "@overtchat/shared/agent-creation";
 import { restoreAgentComposer } from "@overtchat/shared/agent-presentation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -18,17 +22,15 @@ import {
   type AgentSessionCommand,
   type AgentUsageSnapshot,
 } from "@overtchat/agent-bridge";
-import { useFormatLocale } from "@/components/I18nProvider";
 import {
   AgentFeedback,
   AgentNotice,
-  AgentSheet,
-  AgentText,
 } from "@/components/agents/AgentPrimitives";
 import { AgentSessionHeaderTitle } from "@/components/agents/AgentSessionHeader";
 import { AgentSessionHeaderMenu } from "@/components/agents/AgentSessionHeaderMenu";
 import { RenameSheet } from "@/components/ui/RenameSheet";
 import { AgentContextSheet } from "@/components/agents/AgentContextUsage";
+import { AgentUsageSheet } from "@/components/agents/AgentUsageSheet";
 import { AgentComposer } from "@/components/agents/AgentComposer";
 import { AgentConnectionFeedback } from "@/components/agents/AgentConnectionFeedback";
 import {
@@ -52,11 +54,13 @@ import {
   useAgentCommand,
   useAgentSession,
   useAgentSessionListing,
+  useAgentSessionUsage,
   useMarkAgentSessionSeen,
+  useSetAgentSessionPin,
 } from "@/lib/queries/agents";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { useTheme } from "@/lib/theme";
-import { toastSuccess } from "@/lib/toast";
+import { toastError, toastSuccess } from "@/lib/toast";
 import { useSpeech } from "@/lib/useSpeech";
 import { MiniSpeechPlayer } from "@/components/chat/MiniSpeechPlayer";
 import { getAuthClient } from "@/lib/auth/client";
@@ -80,7 +84,6 @@ function AgentSession({
   name?: string;
 }) {
   const { t } = useTranslation();
-  const locale = useFormatLocale();
   const { colors } = useTheme();
   // A notification opens a session by id alone; the connection list fills in
   // its folder, and knows the provider's own session id for copying.
@@ -101,6 +104,7 @@ function AgentSession({
   useFocusEffect(useCallback(() => () => stopSpeech(), [stopSpeech]));
   const snapshot = session.snapshot;
   useMarkAgentSessionSeen(id, snapshot?.status);
+  const setPin = useSetAgentSessionPin();
   const mutation = useAgentCommand(id);
   const { draft, setDraft, storageError, saveDraftToSession } =
     useAgentDraft(id);
@@ -108,7 +112,10 @@ function AgentSession({
   const [followSignal, setFollowSignal] = useState(0);
   const [contextVisible, setContextVisible] = useState(false);
   const [interaction, setInteraction] = useState(false);
-  const [usage, setUsage] = useState<AgentUsageSnapshot>();
+  const usageCommand = useAgentSessionUsage(id);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [usage, setUsage] = useState<AgentUsageSnapshot | null>(null);
+  const [usageError, setUsageError] = useState<string>();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const lock = useRef(false);
@@ -197,7 +204,6 @@ function AgentSession({
           true,
         );
       }
-      if (result.usage) setUsage(result.usage);
       if (result.notice) setNotice(result.notice.message);
       if (result.sessionId && result.sessionId !== id) {
         router.replace({
@@ -273,6 +279,24 @@ function AgentSession({
     [id, ready, mutation.mutateAsync, t],
   );
 
+  async function showUsage() {
+    if (usageCommand.isPending) return;
+    setUsage(null);
+    setUsageError(undefined);
+    setUsageOpen(true);
+    try {
+      const result = await usageCommand.mutateAsync();
+      if (mounted.current) setUsage(result);
+    } catch (cause) {
+      if (!mounted.current) return;
+      setUsageError(
+        cause instanceof Error
+          ? cause.message
+          : t("agents.errors.noAccountUsage"),
+      );
+    }
+  }
+
   const renameRef = useRef<BottomSheetModal>(null);
   const sessionName = text(snapshot?.state.sessionName).trim();
   const title = sessionName || name;
@@ -329,12 +353,27 @@ function AgentSession({
               busy={busy}
               commandPending={mutation.isPending}
               usageSupported={snapshot?.capabilities.usage === true}
+              usagePending={usageCommand.isPending}
               workspaceKnown={!!workspace}
+              pinned={
+                listing && agentSessionCanPin(listing.item.session)
+                  ? agentSessionIsPinned(listing.item.session)
+                  : undefined
+              }
+              onSetPinned={(pinned) =>
+                setPin.mutate(
+                  { sessionId: id, change: { pinned } },
+                  {
+                    onError: (error) =>
+                      toastError(t("agents.errors.pinSaveFailed"), error),
+                  },
+                )
+              }
               providerSessionId={listing?.item.session.providerSessionId ?? null}
               workspacePath={listing?.group.path ?? null}
               onRename={() => renameRef.current?.present()}
               onCompact={confirmCompact}
-              onUsage={() => void execute({ type: "show_usage" })}
+              onUsage={() => void showUsage()}
               onOpenWorkspace={() =>
                 router.push({
                   pathname: "/agents/workspace",
@@ -615,42 +654,16 @@ function AgentSession({
           }
         />
       )}
-      <AgentSheet
-        title={t("agents.session.accountUsage")}
-        visible={!!usage}
-        onClose={() => setUsage(undefined)}
-      >
-        {usage?.planType && <AgentText title>{usage.planType}</AgentText>}
-        {usage?.windows.map((window) => (
-          <View key={window.id}>
-            <AgentText>
-              {t("agents.mobile.session.usageWindow", {
-                label: window.label,
-                percent: Math.round(window.usedPercent),
-              })}
-            </AgentText>
-            {window.resetsAt && (
-              <AgentText muted>
-                {t("agents.dialogs.resetsAt", {
-                  time: new Date(window.resetsAt * 1000).toLocaleString(locale),
-                })}
-              </AgentText>
-            )}
-          </View>
-        ))}
-        {usage?.credits && (
-          <AgentText>
-            {t("agents.mobile.session.usageCredits", {
-              value: usage.credits.unlimited
-                ? t("agents.dialogs.unlimited")
-                : (usage.credits.balance ?? t("agents.dialogs.available")),
-            })}
-          </AgentText>
-        )}
-        {usage?.unavailableReason && (
-          <AgentText muted>{usage.unavailableReason}</AgentText>
-        )}
-      </AgentSheet>
+      <AgentUsageSheet
+        visible={usageOpen}
+        providerLabel={
+          snapshot ? agentProviderMetadata(snapshot.provider).label : ""
+        }
+        usage={usage}
+        pending={usageCommand.isPending}
+        error={usageError}
+        onClose={() => setUsageOpen(false)}
+      />
     </KeyboardAvoidingView>
   );
 }

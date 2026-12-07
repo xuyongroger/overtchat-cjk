@@ -136,6 +136,7 @@ export const agents = {
   setup: {
     machine: "Machine",
     workspace: "Workspace",
+    addWorkspace: "Add workspace…",
     agent: "Agent",
     notDetected: "Not detected",
   },
@@ -181,6 +182,8 @@ export const agents = {
     newSession: "New session",
     actions: "Session actions",
     rename: "Rename session",
+    pin: "Pin session",
+    unpin: "Unpin session",
     newSessionIn: "New session in {{workspace}}",
     copyWorkspacePath: "Copy workspace path",
     copyBranchName: "Copy branch name",
@@ -489,6 +492,14 @@ export const agents = {
       withStopped: "{{summary}}, {{formattedCount}} stopped",
     },
   },
+  find: {
+    label: "Find in session",
+    olderSearchFailed: "Older messages could not be searched.",
+    olderNotSearched:
+      "Only loaded messages are searched. Update the Host Connector on this machine to search the whole session.",
+    olderTruncated:
+      "This session has more matches than find can list. The oldest are left out.",
+  },
   messages: {
     loadOlder: "Load older messages",
     scrollToBottom: "Scroll to bottom",
@@ -570,9 +581,11 @@ export const agents = {
     commandFailed: "The agent command failed.",
     requestFailed: "Could not complete the agent request. Please try again.",
     readStateSaveFailed: "The session's read state could not be saved.",
+    pinSaveFailed: "The session's pin could not be saved.",
     wrongSessionOpened: "The Host Connector opened a different session.",
     invalidSessionSync: "The Host Connector returned an invalid session sync.",
     invalidHistoryPage: "Invalid agent history page.",
+    invalidHistorySearch: "Invalid agent history search result.",
     connectionLostWhileSending:
       "The connection was lost while sending, so the command outcome is unknown. Inspect the session before retrying; an unchanged retry will reuse the same command identity.",
     noAccountUsage: "The Host Connector did not return account usage.",

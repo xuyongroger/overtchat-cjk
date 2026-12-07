@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   status: "connected",
   sessionError: undefined as string | undefined,
   send: vi.fn(),
+  usage: vi.fn(),
+  usagePending: false,
   reconnect: vi.fn(),
   history: { mutate: vi.fn(), isPending: false, error: null as Error | null },
   replace: vi.fn(),
@@ -28,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   // One object, as the real hook returns, so effects keyed on it run once.
   navigation: { setParams: (params: object) => mocks.setParams(params) },
   setRead: vi.fn(),
+  setPin: vi.fn(),
   sync: vi.fn(),
   pathname: "/chat",
   canGoBack: false,
@@ -266,11 +269,18 @@ vi.mock("@shopify/flash-list", async () => {
   return { FlashList: FlatList };
 });
 vi.mock("@gorhom/bottom-sheet", async () => {
-  const { useState, useRef, useImperativeHandle, forwardRef } = await import(
-    "react"
-  );
+  const {
+    createContext,
+    useContext,
+    useState,
+    useRef,
+    useImperativeHandle,
+    forwardRef,
+  } = await import("react");
   const { TextInput, View } = await import("react-native");
+  const Sheet = createContext({ close: () => {} });
   return {
+    useBottomSheet: () => useContext(Sheet),
     BottomSheetBackdrop: View,
     BottomSheetScrollView: View,
     BottomSheetView: View,
@@ -282,35 +292,42 @@ vi.mock("@gorhom/bottom-sheet", async () => {
           children,
           onDismiss,
           footerComponent,
+          backdropComponent,
         }: {
           children: ReactNode;
           onDismiss?: () => void;
           footerComponent?: (props: object) => ReactNode;
+          backdropComponent?: (props: object) => ReactNode;
         },
         ref,
       ) => {
         const [open, setOpen] = useState(false);
         const stuckDismissing = useRef(false);
+        const dismiss = () => {
+          if (open) {
+            setOpen(false);
+            onDismiss?.();
+          } else {
+            // Gorhom 5.2: dismissing INITIAL blocks subsequent portal renders.
+            stuckDismissing.current = true;
+            mocks.invalidDismiss();
+          }
+        };
         useImperativeHandle(ref, () => ({
           present: () => {
             if (!stuckDismissing.current) setOpen(true);
           },
-          dismiss: () => {
-            if (open) {
-              setOpen(false);
-              onDismiss?.();
-            } else {
-              // Gorhom 5.2: dismissing INITIAL blocks subsequent portal renders.
-              stuckDismissing.current = true;
-              mocks.invalidDismiss();
-            }
-          },
+          dismiss,
         }));
+        // Like the library, the backdrop is mounted only while the sheet is up.
         return open ? (
-          <div role="dialog">
-            {children}
-            {footerComponent?.({})}
-          </div>
+          <Sheet.Provider value={{ close: dismiss }}>
+            <div role="dialog">
+              {backdropComponent?.({})}
+              {children}
+              {footerComponent?.({})}
+            </div>
+          </Sheet.Provider>
         ) : null;
       },
     ),
@@ -523,8 +540,13 @@ vi.mock("@/lib/queries/agents", async () => {
     history: mocks.history,
   }),
   useAgentCommand: () => ({ mutateAsync: mocks.send, isPending: false }),
+  useAgentSessionUsage: () => ({
+    mutateAsync: mocks.usage,
+    isPending: mocks.usagePending,
+  }),
   useMarkAgentSessionSeen: () => {},
   useSetAgentSessionRead: () => ({ mutate: mocks.setRead, isPending: false }),
+  useSetAgentSessionPin: () => ({ mutate: mocks.setPin, isPending: false }),
   useSyncAgentWorkspaces: () => ({ mutate: mocks.sync, isPending: false }),
   useAgentConnections: () => ({
     data: mocks.connections,
@@ -856,13 +878,30 @@ describe("agent session menu", () => {
     expect(mocks.send).not.toHaveBeenCalled();
     await act(async () => buttons.find((button) => button.text === "Compact")!.onPress!());
     expect(mocks.send).toHaveBeenCalledWith({ type: "compact" });
-    mocks.send.mockResolvedValueOnce({
-      usage: { planType: "Pro", windows: [{ id: "5h", label: "5 hours", usedPercent: 40, resetsAt: null }] },
+    mocks.send.mockClear();
+    mocks.reconnect.mockClear();
+    mocks.usage.mockResolvedValueOnce({
+      planType: "max_5x",
+      windows: [
+        { id: "five_hour", label: "Session", usedPercent: 40, resetsAt: null, windowDurationMins: 300 },
+        { id: "extra_usage", label: "Extra usage", usedPercent: 12.6, resetsAt: null, windowDurationMins: null },
+      ],
+      credits: null,
+      activity: null,
+      unavailableReason: null,
     });
     await click("Session actions");
     await click("Account usage");
-    expect(mocks.send).toHaveBeenCalledWith({ type: "show_usage" });
-    expect(container.textContent).toContain("5 hours · 40% used");
+    expect(mocks.usage).toHaveBeenCalledTimes(1);
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.reconnect).not.toHaveBeenCalled();
+    const sheet = container.textContent!;
+    expect(sheet).toContain("Codex usage");
+    expect(sheet).toContain("Max 5x plan");
+    expect(sheet).toContain("Session · 5 hours");
+    expect(sheet).toContain("40% used");
+    expect(sheet).toContain("Extra usage");
+    expect(sheet).toContain("13% used");
     await click("Session actions");
     await click("Copy session ID");
     expect(mocks.copy).toHaveBeenCalledWith("native-session");
@@ -878,6 +917,32 @@ describe("agent session menu", () => {
     });
   });
 
+  it("shows account usage mid-turn, with loading and error states", async () => {
+    listSession();
+    mocks.snapshot!.status = "running";
+    mocks.usagePending = true;
+    mocks.usage.mockReturnValueOnce(new Promise(() => {}));
+    await render();
+    await click("Session actions");
+    expect(rows().find(([label]) => label === "Account usage")).toEqual(["Account usage", true]);
+    mocks.usagePending = false;
+    await render();
+    await click("Session actions");
+    expect(rows().find(([label]) => label === "Compact context")).toEqual(["Compact context", true]);
+    expect(rows().find(([label]) => label === "Account usage")).toEqual(["Account usage", false]);
+    await click("Account usage");
+    mocks.usagePending = true;
+    await render();
+    expect(container.textContent).toContain("Loading account usage…");
+    mocks.usagePending = false;
+    mocks.usage.mockRejectedValueOnce(new Error("Claude Code did not report account usage in time."));
+    await click("Done");
+    await click("Session actions");
+    await click("Account usage");
+    expect(container.textContent).toContain("Claude Code did not report account usage in time.");
+    expect(container.textContent).not.toContain("Loading account usage…");
+  });
+
   it("greys session commands while disconnected, hides renaming where unsupported, and waits for the session to load", async () => {
     listSession();
     mocks.status = "reconnecting";
@@ -886,7 +951,7 @@ describe("agent session menu", () => {
     expect(rows()).toEqual([
       ["Rename", true],
       ["Compact context", true],
-      ["Account usage", true],
+      ["Account usage", false],
       ["Open workspace", false],
       ["Copy session ID", false],
       ["Copy workspace path", false],
@@ -2030,6 +2095,59 @@ describe("agents drawer and navigation", () => {
     await click("Agent list options");
     await click("Refresh sessions");
     expect(mocks.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists pinned sessions first in either grouping and pins from a row", async () => {
+    setupSessions();
+    await renderAgentsDrawer();
+    // A server that predates pinning says nothing about pins, so none is offered.
+    await longPress("Done 0, Codex, Project · My computer");
+    expect(container.querySelector('[role="menu"] button[aria-label="Pin session"]')).toBeNull();
+    await click("Mark as unread");
+    expect(container.textContent).not.toContain("Pinned");
+
+    await render(<div key="remount" />);
+    for (const item of mocks.connections.flatMap((entry) =>
+      entry.workspaces.flatMap((workspace) => workspace.sessions),
+    )) {
+      item.pinOrder = item.id === "Index" ? 0 : item.id === "Done 3" ? 1 : null;
+    }
+    await renderAgentsDrawer();
+    // Pinned sessions lead in the order they were arranged, with their state,
+    // and leave their status groups.
+    expect(rowLabels().slice(0, 3)).toEqual([
+      "Working: Index, Codex, Project · My computer",
+      "Done 3, Codex, Project · My computer",
+      "Needs approval: Deploy, Codex, Project · My computer",
+    ]);
+    expect(rowLabels().filter((label) => label?.startsWith("Done 3"))).toHaveLength(1);
+    expect(container.querySelector('button[aria-label="Collapse Pinned"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Collapse Working"]')).toBeNull();
+
+    await longPress("Done 3, Codex, Project · My computer");
+    await click("Unpin session");
+    expect(mocks.setPin).toHaveBeenLastCalledWith(
+      { sessionId: "Done 3", change: { pinned: false } },
+      expect.anything(),
+    );
+    await longPress("Finished: Refactor, Codex, Project · My computer");
+    await click("Pin session");
+    expect(mocks.setPin).toHaveBeenLastCalledWith(
+      { sessionId: "Refactor", change: { pinned: true } },
+      expect.anything(),
+    );
+
+    // Grouped by workspace, they are still listed once, above the folders.
+    await click("Agent list options");
+    await click("Group by workspace");
+    expect(rowLabels().slice(0, 2)).toEqual([
+      "Working: Index, Codex, Project · My computer",
+      "Done 3, Codex, Project · My computer",
+    ]);
+    expect(rowLabels().filter((label) => label?.startsWith("Done 3"))).toHaveLength(1);
+    await click("Collapse Pinned");
+    expect(rowLabels().some((label) => label?.startsWith("Done 3"))).toBe(false);
+    expect(JSON.parse(mocks.storage.get("overtchat.drawer.agentGroupsCollapsed")!)).toEqual(["pinned"]);
   });
 
   it("explains how to add a workspace when there is none", async () => {
