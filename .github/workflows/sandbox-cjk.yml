@@ -1,22 +1,30 @@
 name: Build CJK sandbox image
 
-# Builds both CJK sandbox tiers in parallel and runs the sandbox test suite
-# inside each built image (docs/development.md#code-sandbox-validation).
-# slim is the lean Chinese-capable tier; full adds pandoc and LibreOffice
-# (writer, calc, impress) minus ffmpeg on top of it. When the tests pass,
-# the images are published to this repository's GitHub Packages (GHCR) so
-# they can be pulled with plain `docker pull`. Package visibility follows
-# the repository: public repo pulls without login.
+# Builds the CJK sandbox image and runs the sandbox test suite inside the built
+# image (docs/development.md#code-sandbox-validation). full is the deployed tier:
+# pandoc and LibreOffice (writer, calc, impress) minus ffmpeg on top of slim.
+# The slim tier is only built when `build_slim` is checked; full builds the slim
+# stage anyway (`FROM slim AS full`), so a plain run still compiles and exercises
+# every slim change. When the tests pass, the images are published to this
+# repository's GitHub Packages (GHCR) so they can be pulled with plain
+# `docker pull`. Package visibility follows the repository: public repo pulls
+# without login.
 #
-# Tags: slim gets `latest` and `sha-<short>`; full gets `full` and
-# `sha-<short>-full`.
+# Tags: full always takes `latest` and `sha-<short>`, so those names never go
+# stale on an old slim build. An opt-in slim build publishes `slim` and
+# `sha-<short>-slim` only, which keeps the two tiers from racing on one tag.
 #
 # Platforms: linux/amd64 only, pinned per build step (not left to the runner's
 # architecture): the deploy NAS is amd64, and a build that silently switched to
 # arm64 would publish images the NAS cannot run.
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      build_slim:
+        description: 'Also build and publish the slim tier (off by default: the deploy NAS runs full)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,6 +40,9 @@ concurrency:
 
 jobs:
   slim:
+    # Off unless asked for: full inherits the slim stage, so a slim build is only
+    # needed to publish the standalone slim image.
+    if: ${{ github.event.inputs.build_slim == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
@@ -77,8 +88,8 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE }}
           tags: |
-            type=raw,value=latest
-            type=sha,prefix=sha-
+            type=raw,value=slim
+            type=sha,prefix=sha-,suffix=-slim
           labels: org.opencontainers.image.revision=${{ github.sha }}
 
       # Cache hit from the build above; this step only pushes.
@@ -99,11 +110,11 @@ jobs:
       - name: Show the pull command
         run: |
           {
-            echo "## slim published (latest)"
+            echo "## slim published (opt-in tier)"
             echo ""
             echo '```'
-            echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE }}:latest"
-            echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE }}:sha-${GITHUB_SHA::7}"
+            echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE }}:slim"
+            echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE }}:sha-${GITHUB_SHA::7}-slim"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -147,6 +158,8 @@ jobs:
             local/overtchat-sandbox-cjk-full:test \
             python -B -W error::ResourceWarning -m unittest discover -s /tests -p 'test_*.py'
 
+      # `latest` and the bare `sha-<short>` belong to this job: full is what the
+      # NAS deploys, and an opt-in slim build publishes its own tags instead.
       - name: Describe the published image
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
@@ -154,7 +167,9 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE }}
           tags: |
             type=raw,value=full
+            type=raw,value=latest
             type=sha,prefix=sha-,suffix=-full
+            type=sha,prefix=sha-
           labels: org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Publish to GHCR
@@ -179,5 +194,6 @@ jobs:
             echo '```'
             echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE }}:full"
             echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE }}:sha-${GITHUB_SHA::7}-full"
+            echo "# also moved: :latest and :sha-${GITHUB_SHA::7}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
