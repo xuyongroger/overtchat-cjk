@@ -10,6 +10,10 @@ name: Build CJK sandbox image
 #
 # Tags: slim gets `latest` and `sha-<short>`; full gets `full` and
 # `sha-<short>-full`.
+#
+# Platforms: linux/amd64 only, pinned per build step (not left to the runner's
+# architecture): the deploy NAS is amd64, and a build that silently switched to
+# arm64 would publish images the NAS cannot run.
 
 on:
   workflow_dispatch: {}
@@ -48,6 +52,7 @@ jobs:
           file: ./sandbox/Dockerfile
           target: slim
           build-args: SANDBOX_VERSION=${{ github.sha }}
+          platforms: linux/amd64
           load: true
           tags: local/overtchat-sandbox-cjk:test
           cache-from: type=gha,scope=sandbox-slim
@@ -84,6 +89,7 @@ jobs:
           file: ./sandbox/Dockerfile
           target: slim
           build-args: SANDBOX_VERSION=${{ github.sha }}
+          platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -121,6 +127,7 @@ jobs:
           file: ./sandbox/Dockerfile
           target: full
           build-args: SANDBOX_VERSION=${{ github.sha }}
+          platforms: linux/amd64
           load: true
           tags: local/overtchat-sandbox-cjk-full:test
           cache-from: type=gha,scope=sandbox-full
@@ -157,6 +164,7 @@ jobs:
           file: ./sandbox/Dockerfile
           target: full
           build-args: SANDBOX_VERSION=${{ github.sha }}
+          platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
