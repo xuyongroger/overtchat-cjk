@@ -18,7 +18,6 @@ import { createUpload, getUpload, readFetchedImage, uploadPath } from "@/lib/db/
 import { extractFile, MAX_BYTES_DOC, MAX_BYTES_TEXT } from "@/lib/extract";
 import { assertFetchedImageContent } from "@/lib/image-content";
 import { runInSandbox, type SandboxFile, type SandboxInfo } from "./client";
-import type { LessonsGate } from "./lessonsGate";
 
 /** Exhaustive code-execution tool names in deterministic provider order. */
 export const CODE_EXECUTION_TOOL_ORDER = Object.freeze([RUN_PYTHON_TOOL_NAME] as const);
@@ -102,14 +101,12 @@ export function createCodeExecutionTools({
   supportsImageInput,
   outputTokens,
   info,
-  lessonsGate,
 }: {
   userId: string;
   files: readonly ChatFile[];
   supportsImageInput: boolean;
   outputTokens: number;
   info?: SandboxInfo;
-  lessonsGate?: LessonsGate;
 }) {
   const outputChars = outputTokens * CHARS_PER_TOKEN;
   // Names taken in this conversation, including files saved earlier in this
@@ -231,23 +228,11 @@ export function createCodeExecutionTools({
           ),
       }),
       execute: async ({ code, timeout_seconds }, { abortSignal }) => {
-        const refusal = lessonsGate?.check(code);
-        if (refusal) {
-          return {
-            exitCode: 1,
-            timedOut: false,
-            durationMs: 0,
-            stdout: "",
-            stderr: refusal.refusal,
-            files: [],
-          };
-        }
         const { files: sent, omitted } = await inputs();
         const result = await runInSandbox(
           { code, files: sent, timeoutSeconds: timeout_seconds },
           abortSignal,
         );
-        lessonsGate?.record({ exitCode: result.exit_code, stderr: result.stderr });
         const saved: CodeExecutionFile[] = [];
         const runNames = new Set<string>();
         for (const file of result.files) saved.push(await save(file, runNames));

@@ -126,7 +126,6 @@ import {
   codeExecutionPrompt,
   createCodeExecutionTools,
 } from "@/lib/sandbox/tools";
-import { LessonsGate, gateHistory } from "@/lib/sandbox/lessonsGate";
 import { getModelConfig, modelConfigForUser } from "@/lib/db/modelConfigs";
 import { getProject } from "@/lib/db/projects";
 import { listProjectChatFiles } from "@/lib/db/project-files";
@@ -569,18 +568,12 @@ export async function runChat(
     toolCallingEnabled &&
     parsedRequest.responseStyle !== "voice";
   const documentTools = createDocumentTools({ userId, messages, files: chatFiles });
-  // The lessons gate refolds the persisted run results so a repeated failure
-  // blocks the next attempt even across chat turns (see lessonsGate.ts).
-  const lessonsGate = codeExecutionEnabled
-    ? new LessonsGate(gateHistory(restoredContext.messages))
-    : undefined;
   const codeTools = createCodeExecutionTools({
     userId,
     files: chatFiles,
     supportsImageInput,
     outputTokens: readChunkTokens(contextBudget?.inputTokens),
     info: sandboxInfo,
-    lessonsGate,
   });
   const convertedMessages = ensureSkillDocuments(
     await convertToModelMessages(
