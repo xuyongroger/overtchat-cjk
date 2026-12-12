@@ -24,6 +24,7 @@ Use python-docx for precise layout: `document.add_heading`, `add_paragraph(style
 
 ## Check
 - Files from earlier runs are in `/mnt/data/uploads/`, never in `outputs/`: a run's returned files are the only thing that survives into the next run, so reopen them from `uploads/` (list it for exact names).
+- A copy keeps the permissions it read: `uploads/` files are mode 0444, so `shutil.copy` of one into `outputs/` gives a file you cannot reopen for writing (`PermissionError`). Write the text from memory into the new file instead, or `os.chmod(path, 0o600)` before `open(path, "w")`.
 - Reopen the output and print its paragraphs (`[p.text for p in Document(path).paragraphs]`) to confirm the change before reporting it.
 - Layout check on the full image: `soffice --headless --convert-to pdf --outdir /mnt/data/tmp report.docx`, render pages with `pdftoppm` into `/mnt/data/outputs/` and look at them before delivering.
 - Font substitution is expected: the sandbox ships Liberation, DejaVu, Noto CJK and Droid only, so a document's own fonts (SimSun/宋体, Microsoft YaHei/微软雅黑, DengXian/等线, Calibri) are absent and LibreOffice substitutes them. Page breaks may then shift against Word — that is substitution, not a defect. Judge the pages on overlaps, overflowing text and blank pages; do not "fix" pagination drift.
