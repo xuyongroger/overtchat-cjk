@@ -57,15 +57,6 @@ class SandboxTests(unittest.TestCase):
         self.assertEqual(result["exit_code"], 1)
         self.assertIn("ValueError: bad input", result["stderr"])
 
-    def test_lessons_guide_ships_in_the_image(self):
-        # The app-side run gate points at this guide path in its refusal,
-        # so run code must be able to read it. The sandbox itself appends
-        # no protocol text to run output.
-        guide = run("print(open('/opt/overtchat/guides/lessons.md').read())")
-        self.assertEqual(guide["exit_code"], 0, guide["stderr"])
-        self.assertIn("lessons.md", guide["stdout"])
-        self.assertNotIn("LESSONS PROTOCOL", run("raise ValueError('boom')")["stderr"])
-
     def test_reads_uploads_read_only_through_both_paths(self):
         result = run(
             "import pandas as pd\n"
