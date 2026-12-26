@@ -1,0 +1,56 @@
+name: app-tls-image
+
+# Manual-only build of the native-TLS app image (branch overtchat-tls).
+# Deliberately has no push/tag trigger: cloud builds happen only when the
+# operator manually dispatches this workflow.
+# GitHub only discovers workflows that exist on the default branch, so an
+# identical copy of this file is kept on main; the job guard below makes any
+# run from a different branch a no-op.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-push:
+    # The TLS changes only exist on overtchat-tls; building from any other
+    # branch would publish a non-TLS image under this name, so refuse.
+    if: github.ref == 'refs/heads/overtchat-tls'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/xuyongroger/overtchat-app-tls
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
